@@ -1,38 +1,77 @@
 # CoupledFlow
-Official implementation of "CoupledFlow: One-Step Neural Operators for Coupled Multi-Physics PDEs", which is accpeted at NeurIPS 2026
+
+Official implementation of [**"CoupledFlow: One-Step Neural Operators for Coupled Multi-Physics PDEs"**](https://openreview.net/forum?id=6eIWOGXqT1), accepted at **NeurIPS 2026**.
+
+CoupledFlow is a one-step neural operator framework for coupled partial differential equations (PDEs). It jointly learns the dynamics of interacting physical processes while avoiding iterative rollout. The implementation supports two process variables and general multi-process systems, with a vector-valued Gaussian-process coupling strategy (DICE) and standard linear-flow variants.
+
+## Key Features
+
+- One-step prediction of coupled PDE solutions
+- Separate process-specific neural operators with coupled inputs
+- Vector-valued Gaussian-process interpolation and DICE sampling
+- Mean-flow training with global and local objectives
+- 1-D and 2-D coupled PDE benchmarks
+- Reusable scripts for single-GPU and SLURM training
+- PyTorch implementations of representative neural operator baselines
+
+## Benchmarks
+
+The repository includes data generators and training/evaluation code for the following systems:
+
+| System | Processes | Domain | Data generator |
+|---|---:|---|---|
+| Gray-Scott (GS) | 2 | 2-D reaction-diffusion | `gs` |
+| Lotka-Volterra (LV) | 2 | 1-D predator-prey | `lv` |
+| Belousov-Zhabotinsky (BZ) | 3 | 1-D reaction-diffusion | `bz` |
+| Multiphase Flow (MPF) | 2 | 2-D oil-water flow | `mpf` |
+| Thermal-Hydro-Mechanical (THM) | 5 | 2-D coupled thermo-hydro-mechanical system | `thm` |
+| Navier-Stokes 2-D (NS2D) | 2 | 2-D incompressible flow | `convert_ns2d.py` |
+
+Datasets can be generated with 512 or 1024 training trajectories. The default split uses 512 or 1024 training trajectories, 100 validation trajectories, and 200 test trajectories.
+
 ## Setup
 
+Create the environment for the main CoupledFlow implementation:
+
 ```bash
-# Main method
 conda env create -f environment.yml
 conda activate pdemeanflow
+```
 
-# Baselines
+Create a separate environment for baseline experiments:
+
+```bash
 conda env create -f baselines/baseline.yaml
 conda activate pde_baselines
 ```
 
 ## Data Generation
 
-Run from repo root. Datasets are saved as `.pt` tensors.
+Run data generation from the repository root. Datasets are saved as `.pt` tensors under the selected output directory.
 
 ```bash
 python data_generator/gen_data.py --system gs  --n_samples 512 --output_dir ./datasets
+python data_generator/gen_data.py --system lv  --n_samples 512 --output_dir ./datasets
+python data_generator/gen_data.py --system bz  --n_samples 512 --output_dir ./datasets
 python data_generator/gen_data.py --system mpf --n_samples 512 --output_dir ./datasets
 python data_generator/gen_data.py --system thm --n_samples 512 --output_dir ./datasets
-python data_generator/gen_data.py --system bz  --n_samples 512 --output_dir ./datasets
 ```
 
-Supported systems: `gs` (Gray-Scott, 2D), `lv` (Lotka-Volterra, 1D ODE), `bz` (Belousov-Zhabotinsky, 1D), `mpf` (Multiphase Flow, 2D), `thm` (Thermal-Hydro-Mechanical, 2D, 5 processes).
-
-Paper uses `--n_samples 512` (512 train + 100 val + 200 test trajectories).
-
-## Training: Main Method
-
-Run from `meanflow/`:
+Example for 1024 training trajectories:
 
 ```bash
-# Single GPU (local)
+python data_generator/gen_data.py --system gs --n_samples 1024 --output_dir ./datasets --workers 8
+```
+
+Run `python data_generator/gen_data.py --help` for all options.
+
+## CoupledFlow Training
+
+The Gray-Scott example below trains the 2-process GP-coupled model on a 64x64 grid.
+
+```bash
+cd meanflow
+
 torchrun --standalone --nproc_per_node=1 --master_port=12345 train_coupled.py \
     --dataset=grayscott \
     --data_path=<path>/gs_512.pt \
@@ -49,21 +88,31 @@ torchrun --standalone --nproc_per_node=1 --master_port=12345 train_coupled.py \
     --num_workers=4 --pin_mem --auto_resume
 ```
 
-Or use the convenience script: `bash scripts/grayscott_gp.sh` (uses `tiny_set` data for quick testing).
+For the local quick-test script:
 
-**SLURM:**
+```bash
+cd meanflow
+bash scripts/grayscott_gp.sh
+```
+
+For SLURM:
+
 ```bash
 cd meanflow
 sbatch slurm/gs_gp_512.slurm
 ```
 
-Set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` and unset `SLURM_PROCID` when running single-GPU on SLURM (already done in the slurm scripts).
+Additional prepared jobs are available in `meanflow/slurm/` for 512/1024 training trajectories and for GS, LV, BZ, MPF, THM, NS2D, and related ablations.
 
-## Training: Baselines
+Set `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` for GPU runs when needed. SLURM scripts explicitly handle distributed environment variables where applicable.
 
-Run from `baselines/`. Six models: `fno2d`, `ufno2d`, `deeponet2d`, `transolver2d`, `cmwno2d`, `compol2d`.
+## Baseline Training
+
+Run the baseline experiments from `baselines/`. The repository includes FNO, UFNO, DeepONet, Transolver, CMWNO, Compol, and Diffusion-PDE implementations.
 
 ```bash
+cd baselines
+
 python train_baseline.py \
     --model fno2d \
     --dataset grayscott \
@@ -76,24 +125,13 @@ python train_baseline.py \
     --lr 1e-3 --eval_frequency 20 --auto_resume
 ```
 
-**SLURM (all baselines at once):**
-```bash
-cd baselines
-bash slurm/submit_all.sh          # tiny_set (quick test)
-
-# GrayScott-512 individual jobs:
-sbatch slurm/gs512_fno2d.slurm
-sbatch slurm/gs512_ufno2d.slurm
-sbatch slurm/gs512_deeponet2d.slurm
-sbatch slurm/gs512_transolver2d.slurm
-sbatch slurm/gs512_cmwno2d.slurm
-sbatch slurm/gs512_compol2d.slurm
-```
+Prepared Gray-Scott scripts and SLURM jobs are available in `baselines/scripts/` and `baselines/slurm/`.
 
 ## Evaluation
 
+Evaluate a CoupledFlow checkpoint from `meanflow/`:
+
 ```bash
-# From meanflow/
 python eval_coupled.py \
     --dataset=grayscott \
     --data_path=<path>/gs_512.pt \
@@ -101,21 +139,58 @@ python eval_coupled.py \
     --train_ratio=0.6305 --val_ratio=0.1232
 ```
 
-Metric: relative L2 error per process and averaged.
+Evaluation reports relative L2 error for each physical process and the average across processes.
+
+## Additional Utilities
+
+- `meanflow/compute_lipschitz_bound.py` estimates Lipschitz-related bounds for coupled models.
+- `rollout/` contains rollout evaluation, prediction saving, and qualitative plotting utilities.
+- `meanflow/slurm/` and `baselines/slurm/` provide reproducible cluster configurations.
 
 ## Repository Structure
 
-```
-meanflow/          # Main method: CoupledFlow training
+```text
+meanflow/                 # CoupledFlow training and evaluation
   train_coupled.py
+  train_bz.py
+  train_ns2d.py
+  train_thm.py
   eval_coupled.py
-  models/          # CoupledFlow, SongUNet, GP velocity, EMA
-  training/        # Training loop, distributed utils, checkpointing
+  models/                 # CoupledFlow, GP coupling, UNet, EMA
+  training/               # Training loops and distributed utilities
   data_loaders/
-  scripts/         # Bash convenience scripts
-  slurm/           # SLURM job scripts
-baselines/         # Six neural operator baselines
-  train_baseline.py
-  models/          # fno, ufno, deeponet, transolver, cmwno, compol
+  scripts/
   slurm/
-data_generator/    # PDE data generation (gs, lv, bz, mpf, thm)
+
+baselines/                # Neural operator and diffusion baselines
+  train_baseline.py
+  train_naive_flow.py
+  train_diffusion_pde.py
+  models/
+  scripts/
+  slurm/
+
+data_generator/           # Dataset generators and dataset conversion utilities
+rollout/                  # Rollout evaluation and visualization
+```
+
+## Citation
+
+```bibtex
+@inproceedings{
+tran2026coupledflow,
+title={CoupledFlow: One-Step Neural Operators for Coupled Multi-Physics {PDE}s},
+author={T. Khiem Tran and Long Minh Bui and Phi Le Nguyen and Mrinal K Sen and Sanjay Srinivasan and Trong Nghia Hoang and Jana Doppa},
+booktitle={The Fortieth Annual Conference on Neural Information Processing Systems},
+year={2026},
+url={https://openreview.net/forum?id=6eIWOGXqT1}
+}
+```
+
+## Paper
+
+- [OpenReview discussion and paper page](https://openreview.net/forum?id=6eIWOGXqT1)
+
+## License
+
+This project is released under the [MIT License](LICENSE).
