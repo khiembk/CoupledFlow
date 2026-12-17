@@ -4,6 +4,10 @@ Official implementation of [**"CoupledFlow: One-Step Neural Operators for Couple
 
 CoupledFlow is a one-step neural operator framework for coupled partial differential equations (PDEs). It jointly learns the dynamics of interacting physical processes while avoiding iterative rollout. The implementation supports two process variables and general multi-process systems, with a vector-valued Gaussian-process coupling strategy (DICE) and standard linear-flow variants.
 
+<p align="center">
+  <img src="CoupledFlow.png" alt="CoupledFlow overall framework" width="900">
+</p>
+
 ## Key Features
 
 - One-step prediction of coupled PDE solutions
